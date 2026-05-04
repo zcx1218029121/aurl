@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>aurl - HTTP Testing UI</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #f5f5f5; color: #333; }
+    .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+
+    header { background: #2d3748; color: white; padding: 20px 0; margin-bottom: 30px; }
+    header h1 { text-align: center; }
+    header a { color: #63b3ed; text-decoration: none; }
+
+    .filters { background: white; padding: 20px; border-radius: 8px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); margin-bottom: 20px; display: flex; gap: 15px; flex-wrap: wrap; align-items: center; }
+    .filters input, .filters select { padding: 8px 12px; border: 1px solid #ddd; border-radius: 4px; font-size: 14px; }
+    .filters input[type="text"] { width: 200px; }
+    .filters button { padding: 8px 16px; background: #4a5568; color: white; border: none; border-radius: 4px; cursor: pointer; }
+    .filters button:hover { background: #2d3748; }
+
+    table { width: 100%; background: white; border-radius: 8px; overflow: hidden; box-shadow: 0 2px 4px rgba(0,0,0,0.1); }
+    th, td { padding: 12px 15px; text-align: left; border-bottom: 1px solid #eee; }
+    th { background: #4a5568; color: white; }
+    tr:hover { background: #f7fafc; }
+    tr:last-child td { border-bottom: none; }
+
+    .success { color: #38a169; font-weight: bold; }
+    .error { color: #e53e3e; font-weight: bold; }
+
+    .btn { padding: 6px 12px; background: #4a5568; color: white; border: none; border-radius: 4px; cursor: pointer; text-decoration: none; display: inline-block; font-size: 12px; }
+    .btn:hover { background: #2d3748; }
+    .btn-copy { background: #38a169; }
+    .btn-copy:hover { background: #2f855a; }
+    .btn-back { background: #718096; }
+
+    .detail { background: white; padding: 30px; border-radius: 8px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); }
+    .detail h2 { margin-bottom: 20px; color: #2d3748; }
+    .detail-section { margin-bottom: 25px; }
+    .detail-section h3 { font-size: 14px; color: #718096; margin-bottom: 10px; text-transform: uppercase; }
+    .detail-section pre { background: #f7fafc; padding: 15px; border-radius: 4px; overflow-x: auto; font-size: 13px; border: 1px solid #e2e8f0; }
+    .detail-meta { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 15px; margin-bottom: 20px; }
+    .detail-meta .item { }
+    .detail-meta .label { font-size: 12px; color: #718096; text-transform: uppercase; }
+    .detail-meta .value { font-size: 16px; font-weight: 500; }
+
+    .empty { text-align: center; padding: 40px; color: #718096; }
+
+    .toast { position: fixed; bottom: 20px; right: 20px; background: #38a169; color: white; padding: 12px 24px; border-radius: 4px; display: none; }
+
+    .nav { margin-bottom: 20px; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="container">
+      <h1><a href="/">aurl</a> - HTTP Testing UI</h1>
+    </div>
+  </header>
+
+  <div class="container" id="app"></div>
+  <div class="toast" id="toast">Copied to clipboard!</div>
+
+  <script>
+    const API = '';
+    const app = document.getElementById('app');
+    const toast = document.getElementById('toast');
+
+    function showToast(msg) {
+      toast.textContent = msg;
+      toast.style.display = 'block';
+      setTimeout(() => toast.style.display = 'none', 2000);
+    }
+
+    function renderListPage() {
+      app.innerHTML = `
+        <div class="filters">
+          <input type="text" id="filter-name" placeholder="Filter by name">
+          <input type="text" id="filter-url" placeholder="Filter by URL">
+          <input type="text" id="filter-chain" placeholder="Filter by chain">
+          <select id="filter-status">
+            <option value="">All statuses</option>
+            <option value="ok">Success</option>
+            <option value="error">Error</option>
+          </select>
+          <button onclick="loadRequests()">Apply Filters</button>
+        </div>
+        <div id="requests-list"></div>
+      `;
+
+      // Parse URL params
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('name')) document.getElementById('filter-name').value = params.get('name');
+      if (params.get('url')) document.getElementById('filter-url').value = params.get('url');
+      if (params.get('chain')) document.getElementById('filter-chain').value = params.get('chain');
+      if (params.get('status')) document.getElementById('filter-status').value = params.get('status');
+
+      loadRequests();
+    }
+
+    async function loadRequests() {
+      const name = document.getElementById('filter-name').value;
+      const url = document.getElementById('filter-url').value;
+      const chain = document.getElementById('filter-chain').value;
+      const status = document.getElementById('filter-status').value;
+
+      let query = '/api/requests?';
+      if (name) query += 'name=' + encodeURIComponent(name) + '&';
+      if (url) query += 'url=' + encodeURIComponent(url) + '&';
+      if (chain) query += 'chain=' + encodeURIComponent(chain) + '&';
+      if (status) query += 'status=' + encodeURIComponent(status) + '&';
+
+      const res = await fetch(API + query);
+      const requests = await res.json();
+
+      const list = document.getElementById('requests-list');
+      if (requests.length === 0) {
+        list.innerHTML = '<div class="empty">No requests found</div>';
+        return;
+      }
+
+      list.innerHTML = `
+        <table>
+          <thead>
+            <tr>
+              <th>Name</th>
+              <th>Chain</th>
+              <th>Method</th>
+              <th>URL</th>
+              <th>Status</th>
+              <th>Success</th>
+              <th>Duration</th>
+              <th>Timestamp</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${requests.map(r => `
+              <tr>
+                <td>${r.name || '-'}</td>
+                <td>${r.chain ? `<a href="/#/chain/${r.chain}">${r.chain}</a>` : '-'}</td>
+                <td>${r.method || 'GET'}</td>
+                <td>${truncateUrl(r.url)}</td>
+                <td>${r.status || '-'}</td>
+                <td class="${r.success ? 'success' : 'error'}">${r.success ? 'Yes' : 'No'}</td>
+                <td>${r.duration}ms</td>
+                <td>${formatTime(r.timestamp)}</td>
+                <td>
+                  <a href="/#/detail/${r.id}" class="btn">View</a>
+                </td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      `;
+    }
+
+    async function renderDetailPage(id) {
+      const res = await fetch(API + '/api/requests/' + id);
+      if (!res.ok) {
+        app.innerHTML = '<div class="empty">Request not found</div>';
+        return;
+      }
+      const r = await res.json();
+
+      app.innerHTML = `
+        <div class="nav">
+          <a href="/" class="btn btn-back">Back to List</a>
+          ${r.chain ? `<a href="/#/chain/${r.chain}" class="btn">View Chain</a>` : ''}
+          <button onclick="copyCurl('${r.id}')" class="btn btn-copy">Copy as curl</button>
+        </div>
+        <div class="detail">
+          <h2>${r.name || 'Request Detail'}</h2>
+          <div class="detail-meta">
+            <div class="item"><div class="label">ID</div><div class="value">${r.id}</div></div>
+            <div class="item"><div class="label">Method</div><div class="value">${r.method || 'GET'}</div></div>
+            <div class="item"><div class="label">Status</div><div class="value">${r.status || '-'}</div></div>
+            <div class="item"><div class="label">Success</div><div class="value class="${r.success ? 'success' : 'error'}">${r.success ? 'Yes' : 'No'}</div></div>
+            <div class="item"><div class="label">Duration</div><div class="value">${r.duration}ms</div></div>
+            <div class="item"><div class="label">Timestamp</div><div class="value">${formatTime(r.timestamp)}</div></div>
+            ${r.chain ? `<div class="item"><div class="label">Chain</div><div class="value"><a href="/#/chain/${r.chain}">${r.chain}</a></div></div>` : ''}
+          </div>
+          <div class="detail-section">
+            <h3>URL</h3>
+            <pre>${r.url}</pre>
+          </div>
+          <div class="detail-section">
+            <h3>Request Headers</h3>
+            <pre>${formatJson(r.request?.headers)}</pre>
+          </div>
+          ${r.request?.body ? `
+          <div class="detail-section">
+            <h3>Request Body</h3>
+            <pre>${formatJson(r.request.body)}</pre>
+          </div>
+          ` : ''}
+          <div class="detail-section">
+            <h3>Response Headers</h3>
+            <pre>${formatJson(r.response?.headers)}</pre>
+          </div>
+          <div class="detail-section">
+            <h3>Response Body</h3>
+            <pre>${formatJson(r.response?.body)}</pre>
+          </div>
+        </div>
+      `;
+    }
+
+    async function renderChainPage(chainId) {
+      app.innerHTML = `<div class="nav"><a href="/" class="btn btn-back">Back to List</a></div><h2>Chain: ${chainId}</h2><div id="chain-list"></div>`;
+
+      const res = await fetch(API + '/api/chains/' + chainId);
+      const requests = await res.json();
+
+      const list = document.getElementById('chain-list');
+      if (requests.length === 0) {
+        list.innerHTML = '<div class="empty">No requests in this chain</div>';
+        return;
+      }
+
+      list.innerHTML = `
+        <table>
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>Name</th>
+              <th>Method</th>
+              <th>URL</th>
+              <th>Status</th>
+              <th>Success</th>
+              <th>Duration</th>
+              <th>Timestamp</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${requests.map((r, i) => `
+              <tr>
+                <td>${i + 1}</td>
+                <td>${r.name || '-'}</td>
+                <td>${r.method || 'GET'}</td>
+                <td>${truncateUrl(r.url)}</td>
+                <td>${r.status || '-'}</td>
+                <td class="${r.success ? 'success' : 'error'}">${r.success ? 'Yes' : 'No'}</td>
+                <td>${r.duration}ms</td>
+                <td>${formatTime(r.timestamp)}</td>
+                <td><a href="/#/detail/${r.id}" class="btn">View</a></td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      `;
+    }
+
+    async function copyCurl(id) {
+      const res = await fetch(API + '/api/export/curl/' + id, { method: 'POST' });
+      const data = await res.json();
+      await navigator.clipboard.writeText(data.curl);
+      showToast('Curl command copied to clipboard!');
+    }
+
+    function formatTime(ts) {
+      if (!ts) return '-';
+      return new Date(ts).toLocaleString();
+    }
+
+    function truncateUrl(url, len = 50) {
+      if (!url) return '-';
+      if (url.length <= len) return url;
+      return url.slice(0, len) + '...';
+    }
+
+    function formatJson(obj) {
+      if (!obj) return '(none)';
+      if (typeof obj === 'string') {
+        try { return JSON.stringify(JSON.parse(obj), null, 2); } catch { return obj; }
+      }
+      return JSON.stringify(obj, null, 2);
+    }
+
+    // Router
+    function route() {
+      const hash = window.location.hash || '#/';
+      const [, path, type, id] = hash.match(/#\/(\w+)(\/(\w+))?/) || [];
+
+      if (!path || path === '') {
+        renderListPage();
+      } else if (path === 'detail') {
+        renderDetailPage(id);
+      } else if (path === 'chain') {
+        renderChainPage(id);
+      } else {
+        renderListPage();
+      }
+    }
+
+    window.addEventListener('hashchange', route);
+    route();
+  </script>
+</body>
+</html>

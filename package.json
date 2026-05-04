@@ -1,0 +1,21 @@
+{
+  "name": "aurl",
+  "version": "0.1.0",
+  "description": "Agent URL - HTTP testing tool",
+  "type": "module",
+  "main": "src/cli.js",
+  "bin": {
+    "aurl": "./src/cli.js"
+  },
+  "scripts": {
+    "test": "node --experimental-vm-modules node_modules/jest/bin/jest.js"
+  },
+  "dependencies": {
+    "express": "^5.2.1",
+    "nanoid": "^5.0.0"
+  },
+  "devDependencies": {
+    "jest": "^29.0.0",
+    "supertest": "^7.2.2"
+  }
+}
